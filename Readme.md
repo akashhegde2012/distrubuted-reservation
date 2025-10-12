@@ -1,5 +1,6 @@
 ## To run server - 
-- Open the terminal and run ```cargo run --bin server```
+- Open the terminal and run ```cargo run --bin server -- -d 0``` for no delay in server response
+- Run ```cargo run --bin server -- -d 10``` for a delay of 10 sec in server response
 
 ## To run client - 
 - Open the terminal and run ```cargo run --bin client -- --help``` to get the list of commands
