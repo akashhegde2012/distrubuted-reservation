@@ -10,6 +10,19 @@ pub enum Day {
     Friday,
 }
 
+impl fmt::Display for Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let day_str = match self {
+            Day::Monday => "Monday",
+            Day::Tuesday => "Tuesday",
+            Day::Wednesday => "Wednesday",
+            Day::Thursday => "Thursday",
+            Day::Friday => "Friday",
+        };
+        write!(f, "{day_str}")
+    }
+}
+
 impl From<u8> for Day {
     fn from(item: u8) -> Self {
         match item {
@@ -137,7 +150,9 @@ impl UpdateResponse {
     }
 }
 
+#[derive(Debug)]
 pub struct Monitor {
+    // if duration is zero then the server removes this client from monitoring llist
     pub duration: u32
 }
 
@@ -208,6 +223,8 @@ impl QueryRequest {
         Self { name: name, days: days }
     }
 }
+
+
 
 #[derive(Debug)]
 pub struct QueryResponse {
@@ -368,11 +385,11 @@ impl IndexMut<Day> for FacilityRecord {
 
 impl fmt::Display for FacilityRecord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "🏢 Facility Weekly Schedule (8:00 AM - 4:00 PM):")?;
+        writeln!(f, "Facility Weekly Schedule (8:00 AM - 4:00 PM):")?;
 
         for day in [Day::Monday, Day::Tuesday, Day::Wednesday, Day::Thursday, Day::Friday] {
             let slots = self.get_day_slots(day);
-            writeln!(f, "\n📅 {:?}:", day)?;
+            writeln!(f, "\n {:?}:", day)?;
             for (i, &slot) in slots.iter().enumerate() {
                 let hour = 8 + i / 2;
                 let minute = if i % 2 == 0 { "00" } else { "30" };
@@ -386,5 +403,24 @@ impl fmt::Display for FacilityRecord {
         }
 
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MonitoringUpdate {
+    pub facility_name: String,
+    pub record: FacilityRecord
+}
+impl MonitoringUpdate {
+    pub fn serialize(&self, output_stream: &mut Vec<u8>) {
+        let mut facility_name: Vec<u8> = self.facility_name.as_bytes().to_vec();
+        facility_name.push(0);
+        output_stream.append(&mut facility_name);
+        self.record.serialize(output_stream);
+    }
+    pub fn deserialize(input_stream: &[u8], pos: &mut usize) -> Self {
+        let facility_name = read_string(input_stream, pos);
+        let record: FacilityRecord = FacilityRecord::deserialize(input_stream, pos);
+        Self { facility_name: facility_name, record: record }
     }
 }
