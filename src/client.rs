@@ -6,6 +6,8 @@ use std::{time::{Duration, Instant}};
 pub mod message;
 use message::{FacilityRecord, RequestType, QueryRequest, QueryResponse, Booking, BookingResponse, Update, UpdateResponse, Day};
 
+use crate::message::{read_string, MonitoringUpdate};
+
 #[derive(Parser, Debug)]
 #[command(name = "Facility CLI", about = "A UDP client for facility booking system")]
 struct Cli {
@@ -94,24 +96,26 @@ fn main() {
     let cli = Cli::parse();
     let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
     let server_address = cli.server;
+    let mut req_id: u8 = 0;
     
     socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     match cli.command {
         Commands::Query { name, days } => {
             let days: Vec<Day> = days.iter().map(|d| Day::from(d.as_str())).collect();
             let no_of_days = days.len();
-            let req = QueryRequest { name, days };
+            let req = QueryRequest { name, days: days.clone() };
             let num_bytes: usize;
             let mut output_stream = vec![RequestType::QUERY as u8];
+            req_id += 1;
+            output_stream.push(req_id);
             req.serialize(&mut output_stream);
             socket.send_to(&output_stream, &server_address).unwrap();
             let mut buf = [0; 1024];
             loop {
                 match socket.recv_from(&mut buf) {
-                    Ok((bytes, src_addr)) => {
+                    Ok((bytes, _src_addr)) => {
                         // Success: data received
                         num_bytes = bytes;
-                        println!("Received {} bytes from {}", num_bytes, src_addr);
                         break;
                     }
                     Err(ref e) if e.kind() == ErrorKind::TimedOut => {
@@ -127,14 +131,18 @@ fn main() {
                 }
             }
             let mut pos = 0;
+            let _resp_type: RequestType = RequestType::from(buf[pos]);
+            pos += 1;
+            let _resp_id: u8 = buf[pos];
+            pos += 1;
             let resp = QueryResponse::deserialize(&buf[..num_bytes], &mut pos);
-            let mut records: Vec<Record> = Vec::new();
+            let mut records: Vec<(Day, Record)> = Vec::new();
             for i in 0..no_of_days {
                 let record: Record = Record(resp.availaible[i*16..i*16+16].try_into().unwrap());
-                records.push(record);
+                records.push((days[i], record));
             }
-            for record in records {
-                println!("{}", record);
+            for (day, record) in records {
+                println!("{}, \n{}", day, record);
             }
         }
 
@@ -153,6 +161,8 @@ fn main() {
                 user_id,
             };
             let mut output_stream = vec![RequestType::BOOK as u8];
+            req_id += 1;
+            output_stream.push(req_id);
             booking.serialize(&mut output_stream);
             socket.send_to(&output_stream, &server_address).unwrap();
             let num_bytes: usize;
@@ -178,10 +188,13 @@ fn main() {
                     }
                 }
             }
-            // let (num_bytes, _) = socket.recv_from(&mut buf).unwrap();
             let mut pos = 0;
+            let resp_type: RequestType = RequestType::from(buf[pos]);
+            pos += 1;
+            let _resp_id: u8 = buf[pos];
+            pos += 1;
             let resp = BookingResponse::deserialize(&buf[..num_bytes], &mut pos);
-            println!("Booking Response: {:?}", resp);
+            println!("Response type: {:}, \n {:?}", resp_type as u8, resp);
         }
 
         Commands::Update {
@@ -193,20 +206,48 @@ fn main() {
                 offset,
             };
             let mut output_stream = vec![RequestType::UPDATE as u8];
+            req_id += 1;
+            output_stream.push(req_id);
             update.serialize(&mut output_stream);
             socket.send_to(&output_stream, &server_address).unwrap();
             let mut buf = [0; 1024];
-            let (num_bytes, _) = socket.recv_from(&mut buf).unwrap();
+            let num_bytes: usize;
+
+            loop {
+                match socket.recv_from(&mut buf) {
+                    Ok((bytes, src_addr)) => {
+                        // Success: data received
+                        num_bytes = bytes;
+                        println!("Received {} bytes from {}", num_bytes, src_addr);
+                        break;
+                    }
+                    Err(ref e) if e.kind() == ErrorKind::TimedOut => {
+                        // Timeout Occurred
+                        println!("Timeout: No data received after 5 seconds.");
+                        socket.send_to(&output_stream, &server_address).unwrap();
+                        continue;
+                    }
+                    Err(e) => {
+                        // Other I/O error
+                        eprintln!("An I/O error occurred: {}", e.kind());
+                    }
+                }
+            }
             let mut pos = 0;
+            let _resp_type: RequestType = RequestType::from(buf[pos]);
+            pos += 1;
+            let _resp_id: u8 = buf[pos];
+            pos += 1;
             let resp = UpdateResponse::deserialize(&buf[..num_bytes], &mut pos);
             println!("Update Response: {:?}", resp);
         }
 
         Commands::Monitor { duration } => {
             let start = Instant::now();
-            let timeout = Duration::from_secs(10); // 1 second per recv attempt
-            socket.set_read_timeout(Some(timeout)).unwrap();
+
             let mut output_stream = vec![RequestType::MONITOR as u8];
+            req_id += 1;
+            output_stream.push(req_id);
             let monitor = Monitor { duration };
             monitor.serialize(&mut output_stream);
             socket.send_to(&output_stream, &server_address).unwrap();
@@ -217,21 +258,27 @@ fn main() {
 
             while start.elapsed() < Duration::from_secs(duration as u64) {
                 match socket.recv_from(&mut buf) {
-                    Ok((num_bytes, src_addr)) => {
+                    Ok((num_bytes, _src_addr)) => {
                         let mut pos = 0;
-                        let facility: FacilityRecord = FacilityRecord::deserialize(&buf[..num_bytes], &mut pos);
-                        println!("{}", facility);
+                        let monitoring_update_msg: MonitoringUpdate = MonitoringUpdate::deserialize(&buf[..num_bytes], &mut pos);
+                        println!("Updated details for facility: {}, \n{}", monitoring_update_msg.facility_name, monitoring_update_msg.record);
                     }
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
                         // No data received within timeout, continue
                         continue;
                     }
-                    Err(_e) => {
-                        // eprintln!("UDP receive error: {}", e);
+                    Err(e) => {
+                        eprintln!("UDP receive error: {}", e);
                     }
                 }
             }
 
+            let monitor = Monitor { duration: 0 };
+            let mut output_stream = vec![RequestType::MONITOR as u8];
+            req_id += 1;
+            output_stream.push(req_id);
+            monitor.serialize(&mut output_stream);
+            socket.send_to(&output_stream, &server_address).unwrap();
             println!("Monitoring ended after {} seconds.", duration);
         }
     }
