@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Distributed Reservation Listener</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        background-color: #111827;
+        color: #e5e7eb;
+      }
+      body {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+      }
+      header {
+        padding: 1.25rem 1.5rem;
+        background: linear-gradient(135deg, #1f2937, #111827);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      header h1 {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 600;
+      }
+      header p {
+        margin: 0.35rem 0 0;
+        color: #9ca3af;
+        font-size: 0.95rem;
+      }
+      main {
+        flex: 1;
+        padding: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        min-height: 0;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+      }
+      .status-pill {
+        border-radius: 999px;
+        padding: 0.35rem 0.85rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.9rem;
+        background: rgba(34, 197, 94, 0.15);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.25);
+      }
+      .status-pill.disconnected {
+        background: rgba(234, 179, 8, 0.15);
+        color: #fbbf24;
+        border-color: rgba(234, 179, 8, 0.25);
+      }
+      .search-input {
+        flex: 1;
+        min-width: 240px;
+        padding: 0.45rem 0.75rem;
+        border-radius: 0.6rem;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background-color: rgba(17, 24, 39, 0.6);
+        color: inherit;
+      }
+      .search-input:focus {
+        outline: none;
+        border-color: rgba(59, 130, 246, 0.6);
+        box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.4);
+      }
+      .viewer {
+        flex: 1;
+        display: flex;
+        gap: 1rem;
+        min-height: 0;
+      }
+      /* Make both children take equal width */
+      .table-wrapper,
+      .detail-panel {
+        flex: 1; /* Each takes up equal space */
+        min-width: 0; /* Prevent overflow from long content */
+        box-sizing: border-box;
+      }
+      .table-wrapper {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        border-radius: 0.75rem;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        background: rgba(17, 24, 39, 0.6);
+        overflow: hidden;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 520px;
+        table-layout: fixed;
+      }
+      thead {
+        background: rgba(30, 41, 59, 0.75);
+      }
+      th,
+      td {
+        padding: 0.6rem 0.75rem;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+        font-size: 0.9rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: center;
+        vertical-align: middle;
+      }
+      th:nth-child(3),
+      td:nth-child(3) {
+        width: 220px;
+      }
+      tbody tr {
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      tbody tr.selected {
+        background: rgba(37, 99, 235, 0.2);
+      }
+      tbody tr:hover:not(.selected) {
+        background: rgba(37, 99, 235, 0.12);
+      }
+      .direction {
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .direction.inbound {
+        color: #60a5fa;
+      }
+      .direction.outbound {
+        color: #34d399;
+      }
+      .endpoint {
+        font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular,
+          monospace;
+        font-size: 0.8rem;
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .endpoints {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+      }
+      .endpoints .arrow {
+        font-size: 0.7rem;
+        opacity: 0.6;
+        margin-left: 0.15rem;
+      }
+      .summary-badge {
+        display: inline-flex;
+        align-items: center;
+        margin-top: 0.45rem;
+        padding: 0.25rem 0.6rem;
+        border-radius: 0.6rem;
+        background: rgba(251, 191, 36, 0.16);
+        border: 1px solid rgba(251, 191, 36, 0.28);
+        color: #fbbf24;
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+      }
+      .empty-state {
+        padding: 3rem;
+        text-align: center;
+        color: #9ca3af;
+        display: none;
+      }
+      .detail-panel {
+        width: 360px;
+        flex-shrink: 0;
+        border-radius: 0.75rem;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        background: rgba(17, 24, 39, 0.6);
+        padding: 1rem 1.1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.85rem;
+        overflow: auto;
+      }
+      .detail-panel h2 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
+        color: #f3f4f6;
+      }
+      .detail-summary {
+        font-size: 1.2rem;
+        font-weight: 600;
+        color: #fbbf24;
+      }
+      .detail-meta {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem;
+        font-size: 0.85rem;
+        color: #9ca3af;
+      }
+      .detail-meta div {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+      }
+      .detail-meta span:first-child {
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        font-size: 0.7rem;
+        color: #6b7280;
+      }
+      .detail-meta span:last-child {
+        font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular,
+          monospace;
+        color: #e5e7eb;
+      }
+      .detail-section {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+      .detail-section h3 {
+        margin: 0;
+        font-size: 0.82rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #9ca3af;
+      }
+      .detail-section pre {
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-all;
+        background: rgba(15, 23, 42, 0.85);
+        padding: 0.6rem;
+        border-radius: 0.5rem;
+        border: 1px solid rgba(59, 130, 246, 0.18);
+        font-size: 0.78rem;
+      }
+      .detail-section details {
+        background: rgba(15, 23, 42, 0.7);
+        border-radius: 0.5rem;
+        border: 1px solid rgba(59, 130, 246, 0.18);
+        padding: 0.5rem 0.6rem;
+      }
+      .detail-section summary {
+        cursor: pointer;
+        list-style: none;
+        font-size: 0.82rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #60a5fa;
+      }
+      .detail-section summary::-webkit-details-marker {
+        display: none;
+      }
+      .detail-section summary::before {
+        content: "▸";
+        display: inline-block;
+        margin-right: 0.4rem;
+        transition: transform 0.15s ease;
+      }
+      .detail-section details[open] summary::before {
+        transform: rotate(90deg);
+      }
+      footer {
+        padding: 0.75rem 1.5rem;
+        font-size: 0.8rem;
+        color: #6b7280;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+        background: rgba(17, 24, 39, 0.8);
+      }
+      button {
+        border: none;
+        border-radius: 0.6rem;
+        padding: 0.45rem 0.9rem;
+        cursor: pointer;
+        font-weight: 500;
+        color: #1f2937;
+        background: linear-gradient(135deg, #60a5fa, #3b82f6);
+      }
+      button:hover {
+        filter: brightness(1.05);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Distributed Reservation Listener</h1>
+      <p>
+        Passive UDP monitor &middot; connects to the local sniffer backend for
+        live updates
+      </p>
+    </header>
+    <main>
+      <section class="controls">
+        <span id="status" class="status-pill disconnected">Disconnected</span>
+        <input
+          id="search"
+          class="search-input"
+          placeholder="Filter packets (endpoint, direction, summary, hex...)"
+          autocomplete="off"
+        />
+        <button id="clear">Clear</button>
+      </section>
+      <section class="viewer">
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 25%">Timestamp</th>
+                <th style="width: 25%">Direction</th>
+                <th style="width: 25%">Endpoints</th>
+                <th style="width: 25%">Len</th>
+              </tr>
+            </thead>
+            <tbody id="packets"></tbody>
+          </table>
+          <div id="empty" class="empty-state">Waiting for packets...</div>
+        </div>
+        <aside class="detail-panel">
+          <h2>Packet Detail</h2>
+          <p id="detail-empty">
+            Select a packet to inspect frame detail and raw payload.
+          </p>
+          <div id="detail-content" hidden>
+            <div class="detail-summary" id="detail-summary"></div>
+            <div class="detail-meta" id="detail-meta"></div>
+            <div class="detail-section" id="detail-decoded-section">
+              <h3>Decoded Message</h3>
+              <pre id="detail-decoded"></pre>
+            </div>
+            <div class="detail-section" id="detail-payload-section">
+              <h3>UDP Payload (hex)</h3>
+              <pre id="detail-payload"></pre>
+            </div>
+            <div class="detail-section" id="detail-raw-section">
+              <h3>Frame Hex</h3>
+              <pre id="detail-raw"></pre>
+            </div>
+            <div class="detail-section" id="detail-frame-section">
+              <details id="detail-frame-details">
+                <summary>PyShark Frame Detail</summary>
+                <pre id="detail-frame"></pre>
+              </details>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+    <footer>
+      Web UI refreshes automatically. Use the search box to focus on endpoints
+      or message contents.
+    </footer>
+
+    <script>
+      const statusPill = document.getElementById("status");
+      const searchInput = document.getElementById("search");
+      const clearButton = document.getElementById("clear");
+      const tableBody = document.getElementById("packets");
+      const emptyState = document.getElementById("empty");
+      const detailEmpty = document.getElementById("detail-empty");
+      const detailContent = document.getElementById("detail-content");
+      const detailSummary = document.getElementById("detail-summary");
+      const detailMeta = document.getElementById("detail-meta");
+      const detailDecodedSection = document.getElementById(
+        "detail-decoded-section"
+      );
+      const detailDecoded = document.getElementById("detail-decoded");
+      const detailFrameSection = document.getElementById(
+        "detail-frame-section"
+      );
+      const detailFrameDetails = document.getElementById(
+        "detail-frame-details"
+      );
+      const detailFrame = document.getElementById("detail-frame");
+      const detailPayloadSection = document.getElementById(
+        "detail-payload-section"
+      );
+      const detailPayload = document.getElementById("detail-payload");
+      const detailRawSection = document.getElementById("detail-raw-section");
+      const detailRaw = document.getElementById("detail-raw");
+
+      const rowPackets = new WeakMap();
+
+      let filterTerm = "";
+      let selectedRow = null;
+      let autoFollow = true;
+
+      const setStatus = (state, text) => {
+        statusPill.classList.toggle("disconnected", state !== "connected");
+        statusPill.textContent = text;
+      };
+
+      const formatTimestamp = (iso) => {
+        if (!iso) return "";
+        try {
+          const date = new Date(iso);
+          return (
+            date.toLocaleTimeString([], {
+              hour12: false,
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            }) +
+            "." +
+            String(date.getMilliseconds()).padStart(3, "0")
+          );
+        } catch {
+          return iso;
+        }
+      };
+
+      const formatEndpoint = (ip, port) => {
+        if (!ip && port == null) return "";
+        if (!port) return ip ?? "";
+        return `${ip ?? "?"}:${port}`;
+      };
+
+      const stripAnsi = (text) =>
+        text
+          .replace(/\u001b\[[0-9;]*m/g, "")
+          .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+
+      const formatHexString = (hex) => {
+        if (!hex) return "";
+        const groups = hex.match(/.{1,2}/g) ?? [];
+        const lines = [];
+        for (let i = 0; i < groups.length; i += 16) {
+          lines.push(groups.slice(i, i + 16).join(" "));
+        }
+        return lines.join("\n");
+      };
+
+      const clearDetail = () => {
+        if (selectedRow) {
+          selectedRow.classList.remove("selected");
+        }
+        selectedRow = null;
+        detailContent.hidden = true;
+        detailEmpty.hidden = false;
+        detailDecodedSection.hidden = true;
+        detailDecoded.textContent = "";
+        detailFrameSection.hidden = true;
+        detailFrame.textContent = "";
+        detailFrameDetails.open = false;
+        detailPayloadSection.hidden = true;
+        detailPayload.textContent = "";
+        detailRawSection.hidden = true;
+        detailRaw.textContent = "";
+      };
+
+      const showDetail = (packet, row) => {
+        detailEmpty.hidden = true;
+        detailContent.hidden = false;
+        detailSummary.textContent = packet.summary || "Packet";
+        detailMeta.innerHTML = `
+          <div><span>Timestamp</span><span>${formatTimestamp(
+            packet.timestamp_iso
+          )}</span></div>
+          <div><span>Direction</span><span>${(
+            packet.direction || "unknown"
+          ).toUpperCase()}</span></div>
+          <div><span>Source</span><span>${formatEndpoint(
+            packet.src_ip,
+            packet.src_port
+          )}</span></div>
+          <div><span>Destination</span><span>${formatEndpoint(
+            packet.dst_ip,
+            packet.dst_port
+          )}</span></div>
+          <div><span>Length</span><span>${packet.length ?? ""}</span></div>
+          <div><span>Summary</span><span>${packet.summary || ""}</span></div>
+        `;
+
+        if (packet.decoded) {
+          detailDecodedSection.hidden = false;
+          detailDecoded.textContent = JSON.stringify(packet.decoded, null, 2);
+        } else {
+          detailDecodedSection.hidden = true;
+          detailDecoded.textContent = "";
+        }
+
+        const frameText = stripAnsi((packet.detail || "").trim());
+        if (frameText) {
+          detailFrameSection.hidden = false;
+          detailFrame.textContent = frameText;
+          detailFrameDetails.open = false;
+        } else {
+          detailFrameSection.hidden = true;
+          detailFrame.textContent = "";
+          detailFrameDetails.open = false;
+        }
+
+        const payloadHex = packet.payload_hex || "";
+        if (payloadHex) {
+          detailPayloadSection.hidden = false;
+          detailPayload.textContent = formatHexString(payloadHex);
+        } else {
+          detailPayloadSection.hidden = true;
+          detailPayload.textContent = "";
+        }
+
+        if (packet.raw_hex) {
+          detailRawSection.hidden = false;
+          detailRaw.textContent = formatHexString(packet.raw_hex);
+        } else {
+          detailRawSection.hidden = true;
+          detailRaw.textContent = "";
+        }
+
+        if (selectedRow) {
+          selectedRow.classList.remove("selected");
+        }
+        selectedRow = row;
+        if (selectedRow) {
+          selectedRow.classList.add("selected");
+        }
+      };
+
+      const selectFirstVisibleRow = () => {
+        if (!autoFollow || selectedRow) {
+          return;
+        }
+        const firstVisible = tableBody.querySelector("tr:not([hidden])");
+        if (!firstVisible) {
+          clearDetail();
+          return;
+        }
+        const packet = rowPackets.get(firstVisible);
+        if (packet) {
+          showDetail(packet, firstVisible);
+        }
+      };
+
+      const applyFilter = () => {
+        const value = filterTerm;
+        let anyVisible = false;
+
+        tableBody.querySelectorAll("tr").forEach((row) => {
+          const haystack = row.dataset.search ?? "";
+          const visible = !value || haystack.includes(value);
+          row.hidden = !visible;
+          if (visible) {
+            anyVisible = true;
+          } else if (row === selectedRow) {
+            clearDetail();
+          }
+        });
+
+        emptyState.style.display = anyVisible ? "none" : "block";
+        if (!anyVisible) {
+          clearDetail();
+        } else {
+          selectFirstVisibleRow();
+        }
+      };
+
+      const addPacketRow = (packet) => {
+        const row = document.createElement("tr");
+        const summary = packet.summary || "Packet";
+        const detailText = packet.detail || "";
+        const rawHex = packet.raw_hex || "";
+        const dataSearch = [
+          packet.direction ?? "",
+          packet.src_ip ?? "",
+          packet.src_port ?? "",
+          packet.dst_ip ?? "",
+          packet.dst_port ?? "",
+          summary,
+          detailText,
+          rawHex,
+        ]
+          .join(" ")
+          .toLowerCase();
+
+        rowPackets.set(row, packet);
+        const decodedSearch = packet.decoded
+          ? JSON.stringify(packet.decoded)
+          : "";
+        row.dataset.search = [
+          dataSearch,
+          packet.payload_hex ?? "",
+          packet.raw_hex ?? "",
+          decodedSearch,
+        ]
+          .join(" ")
+          .toLowerCase();
+        const arrowSymbol =
+          packet.direction === "outbound"
+            ? "↘"
+            : packet.direction === "inbound"
+            ? "↗"
+            : "↕";
+
+        row.innerHTML = `
+          <td>${formatTimestamp(packet.timestamp_iso)}</td>
+          <td><span class="direction ${packet.direction ?? "unknown"}">${
+          packet.direction ?? "unknown"
+        }</span></td>
+          <td>
+            <div class="endpoints">
+              <span class="endpoint">${formatEndpoint(
+                packet.src_ip,
+                packet.src_port
+              )}</span>
+              <span class="arrow">${arrowSymbol}</span>
+              <span class="endpoint">${formatEndpoint(
+                packet.dst_ip,
+                packet.dst_port
+              )}</span>
+            </div>
+            <span class="summary-badge">${summary}</span>
+          </td>
+          <td>${packet.length ?? ""}</td>
+        `;
+
+        row.addEventListener("click", () => {
+          autoFollow = false;
+          showDetail(packet, row);
+        });
+
+        tableBody.prepend(row);
+        emptyState.style.display = "none";
+
+        applyFilter();
+
+        const matchesFilter =
+          !filterTerm || row.dataset.search.includes(filterTerm);
+        if (autoFollow && matchesFilter) {
+          showDetail(packet, row);
+        }
+      };
+
+      const connect = () => {
+        const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+        const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
+        setStatus("connecting", "Connecting…");
+
+        ws.addEventListener("open", () => {
+          setStatus("connected", "Connected");
+        });
+
+        ws.addEventListener("close", () => {
+          setStatus("disconnected", "Reconnecting…");
+          autoFollow = true;
+          setTimeout(connect, 1500);
+        });
+
+        ws.addEventListener("message", (event) => {
+          try {
+            const packet = JSON.parse(event.data);
+            addPacketRow(packet);
+          } catch (error) {
+            console.error("Unable to parse packet payload", error);
+          }
+        });
+
+        ws.addEventListener("error", () => {
+          ws.close();
+        });
+      };
+
+      searchInput.addEventListener("input", (event) => {
+        filterTerm = event.target.value.toLowerCase().trim();
+        autoFollow = filterTerm.length === 0;
+        applyFilter();
+        selectFirstVisibleRow();
+      });
+
+      clearButton.addEventListener("click", () => {
+        filterTerm = "";
+        autoFollow = true;
+        searchInput.value = "";
+        applyFilter();
+        selectFirstVisibleRow();
+        searchInput.focus();
+      });
+
+      connect();
+    </script>
+  </body>
+</html>

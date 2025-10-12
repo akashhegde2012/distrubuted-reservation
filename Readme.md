@@ -7,3 +7,10 @@
 - run ```cargo run --bin client -- book --help``` to get args for booking
 - run ```cargo run --bin client -- update -h``` to get args for update
 - run ```cargo run --bin client -- monitor -h``` for monitoring command
+
+## Visual Listener (Web Frontend)
+- Install dependencies: ```cd visual_listener && python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt```
+- Ensure `tshark` is installed and on your PATH (e.g., via `brew install wireshark --cask` on macOS).
+- Start the passive sniffer: ```python -m visual_listener --port 5000```
+- macOS loopback example: ```sudo python -m visual_listener --interface lo0 --port 5000```
+- Captured UDP frames are printed to the console while the web UI is under construction.

@@ -13,3 +13,11 @@ path = "src/server.rs"
 [[bin]]
 name = "client"
 path = "src/client.rs"
+
+[[test]]
+name = "message_tests"
+path = "test/message_tests.rs"
+
+[[test]]
+name = "facility_record_integration_tests"
+path = "test/facility_record_integration_tests.rs"
