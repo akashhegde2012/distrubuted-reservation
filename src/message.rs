@@ -1,6 +1,19 @@
 use std::fmt;
 use std::ops::{Index, IndexMut};
 
+// Function to read a string till the end of string (null character)
+pub fn read_string(input_stream: &[u8], pos: &mut usize) -> String {
+    let mut str_vec: Vec<u8> = Vec::new();
+    while input_stream[*pos] != 0 {
+        str_vec.push(input_stream[*pos]);
+        *pos = *pos + 1;
+    }
+    *pos = *pos + 1;
+    let str_name: String = String::from_utf8(str_vec).unwrap();
+    str_name
+}
+
+// Enum for days of the week
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Day {
     Monday,
@@ -10,6 +23,7 @@ pub enum Day {
     Friday,
 }
 
+// the display trait for day
 impl fmt::Display for Day {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let day_str = match self {
@@ -19,10 +33,11 @@ impl fmt::Display for Day {
             Day::Thursday => "Thursday",
             Day::Friday => "Friday",
         };
-        write!(f, "{day_str}")
+        write!(f, "{}", day_str)
     }
 }
 
+// Converting u8 to Day enum
 impl From<u8> for Day {
     fn from(item: u8) -> Self {
         match item {
@@ -36,6 +51,7 @@ impl From<u8> for Day {
     }
 }
 
+// Converting string to day enum
 impl From<&str> for Day {
     fn from(item: &str) -> Self {
         match item.to_lowercase().as_str() {
@@ -49,6 +65,79 @@ impl From<&str> for Day {
     }
 }
 
+// Enum representing different request types
+#[derive(Debug, Copy, Clone)]
+pub enum RequestType {
+    QUERY, BOOK, UPDATE, MONITOR, GetFacilities
+}
+
+// converting u8 to RequestType enum
+impl From<u8> for RequestType {
+    fn from(item: u8) -> Self {
+        match item {
+            0 => RequestType::QUERY,
+            1 => RequestType::BOOK,
+            2 => RequestType::UPDATE,
+            3 => RequestType::MONITOR,
+            4 => RequestType::GetFacilities,
+            _ => panic!("Invalid Request Type: {}", item),
+        }
+    }
+}
+
+
+// Structs for QueryRequest and QueryResponse
+
+#[derive(Debug, Clone)]
+pub struct QueryRequest {
+    pub name: String,
+    pub days: Vec<Day>
+}
+impl QueryRequest {
+    pub fn serialize(&self, output_stream: &mut Vec<u8>) {
+        let mut name_bytes: Vec<u8> = self.name.as_bytes().to_vec();
+        name_bytes.push(0);
+        output_stream.append(&mut name_bytes);
+        for day in &self.days {
+            let u8_day = *day as u8;
+            output_stream.push(u8_day);
+        }
+    }
+
+    pub fn deserialize(input_stream: &[u8], pos: &mut usize) -> Self {
+        let name = read_string(input_stream, pos);
+        let mut days: Vec<Day> = Vec::new();
+        let len = input_stream.len();
+        for i in *pos..len {
+            let day: Day = Day::from(input_stream[i]);
+            days.push(day);
+        }
+        *pos = *pos + len;
+        Self { name: name, days: days }
+    }
+}
+
+#[derive(Debug)]
+pub struct QueryResponse {
+    pub name: String,
+    pub availaible: Vec<u8>
+}
+impl QueryResponse {
+    pub fn serialize(&mut self, output_stream: &mut Vec<u8>) {
+        let mut name_bytes: Vec<u8> = self.name.as_bytes().to_vec();
+        name_bytes.push(0);
+        output_stream.append(&mut name_bytes);
+        output_stream.append(&mut self.availaible);
+    }
+    pub fn deserialize(input_stream: &[u8], pos: &mut usize) -> Self {
+        let name = read_string(input_stream, pos);
+        let availaible: Vec<u8> = input_stream[*pos..].to_vec();
+        Self { name: name, availaible: availaible }
+    }
+}
+
+
+// Structs for Booking Request and BookingResponse
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Booking {
     pub facility_name: String,
@@ -108,6 +197,8 @@ impl BookingResponse {
     }
 }
 
+
+// Structs for Update Request and UpdateResponse
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
     pub confirmation_id: u8,
@@ -150,7 +241,7 @@ impl UpdateResponse {
     }
 }
 
-#[derive(Debug)]
+// Structs for Monitor Request
 pub struct Monitor {
     // if duration is zero then the server removes this client from monitoring llist
     pub duration: u32
@@ -168,83 +259,27 @@ impl Monitor {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
-pub enum RequestType {
-    QUERY, BOOK, UPDATE, MONITOR
-}
-
-impl From<u8> for RequestType {
-    fn from(item: u8) -> Self {
-        match item {
-            0 => RequestType::QUERY,
-            1 => RequestType::BOOK,
-            2 => RequestType::UPDATE,
-            3 => RequestType::MONITOR,
-            _ => panic!("Invalid day of the week value: {}", item),
-        }
-    }
-}
-
+// Struct for monitoring update, this is the message sent from server to client when there is an update in the facility being monitored
 #[derive(Debug, Clone)]
-pub struct QueryRequest {
-    pub name: String,
-    pub days: Vec<Day>
+pub struct MonitoringUpdate {
+    pub facility_name: String,
+    pub record: FacilityRecord
 }
-pub fn read_string(input_stream: &[u8], pos: &mut usize) -> String {
-    let mut str_vec: Vec<u8> = Vec::new();
-    while input_stream[*pos] != 0 {
-        str_vec.push(input_stream[*pos]);
-        *pos = *pos + 1;
-    }
-    *pos = *pos + 1;
-    let str_name: String = String::from_utf8(str_vec).unwrap();
-    str_name
-}
-impl QueryRequest {
+impl MonitoringUpdate {
     pub fn serialize(&self, output_stream: &mut Vec<u8>) {
-        let mut name_bytes: Vec<u8> = self.name.as_bytes().to_vec();
-        name_bytes.push(0);
-        output_stream.append(&mut name_bytes);
-        for day in &self.days {
-            let u8_day = *day as u8;
-            output_stream.push(u8_day);
-        }
-    }
-
-    pub fn deserialize(input_stream: &[u8], pos: &mut usize) -> Self {
-        let name = read_string(input_stream, pos);
-        let mut days: Vec<Day> = Vec::new();
-        let len = input_stream.len();
-        for i in *pos..len {
-            let day: Day = Day::from(input_stream[i]);
-            days.push(day);
-        }
-        *pos = *pos + len;
-        Self { name: name, days: days }
-    }
-}
-
-
-
-#[derive(Debug)]
-pub struct QueryResponse {
-    pub name: String,
-    pub availaible: Vec<u8>
-}
-impl QueryResponse {
-    pub fn serialize(&mut self, output_stream: &mut Vec<u8>) {
-        let mut name_bytes: Vec<u8> = self.name.as_bytes().to_vec();
-        name_bytes.push(0);
-        output_stream.append(&mut name_bytes);
-        output_stream.append(&mut self.availaible);
+        let mut facility_name: Vec<u8> = self.facility_name.as_bytes().to_vec();
+        facility_name.push(0);
+        output_stream.append(&mut facility_name);
+        self.record.serialize(output_stream);
     }
     pub fn deserialize(input_stream: &[u8], pos: &mut usize) -> Self {
-        let name = read_string(input_stream, pos);
-        let availaible: Vec<u8> = input_stream[*pos..].to_vec();
-        Self { name: name, availaible: availaible }
+        let facility_name = read_string(input_stream, pos);
+        let record: FacilityRecord = FacilityRecord::deserialize(input_stream, pos);
+        Self { facility_name: facility_name, record: record }
     }
 }
 
+// Struct for FacilityRecord to manage bookings for a facility
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FacilityRecord {
     monday: [u8;16],
@@ -279,7 +314,7 @@ impl FacilityRecord {
         *pos += 16;
         Self { monday: monday, tuesday: tuesday, wednesday: wednesday, thursday: thursday, friday: friday }
     }
-
+    // The booking function that checks and books the slots if available
     pub fn is_slot_availaible(&mut self, day: Day, start_slot: u8, num_slot: u8, user_id: u8) -> bool {
         let record = &mut self[day];
 
@@ -303,6 +338,7 @@ impl FacilityRecord {
         }
     }
 
+    // The update booking function that checks and updates the booking if the slots are available
     pub fn update_booking(&mut self, day: Day, start_slot: u8, num_slot: u8, user_id: u8, offset: i8) -> bool {
         let record = &mut self[day];
         let start = start_slot as isize;
@@ -382,17 +418,17 @@ impl IndexMut<Day> for FacilityRecord {
     }
 }
 
-
+// The display trait for FacilityRecord this is used to convert the list of availaible slots to a human readable format for the client
 impl fmt::Display for FacilityRecord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "Facility Weekly Schedule (8:00 AM - 4:00 PM):")?;
 
         for day in [Day::Monday, Day::Tuesday, Day::Wednesday, Day::Thursday, Day::Friday] {
             let slots = self.get_day_slots(day);
-            writeln!(f, "\n {:?}:", day)?;
+            writeln!(f, "\n{:?}:", day)?;
             for (i, &slot) in slots.iter().enumerate() {
                 let hour = 8 + i / 2;
-                let minute = if i % 2 == 0 { "00" } else { "30" };
+                let minute = if i % 2 == 0 { "00" } else { "30" }; // the 30 min slots are represented by odd indices
                 let status = if slot == 0 {
                     "Available".to_string()
                 } else {
@@ -406,21 +442,24 @@ impl fmt::Display for FacilityRecord {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct MonitoringUpdate {
-    pub facility_name: String,
-    pub record: FacilityRecord
-}
-impl MonitoringUpdate {
-    pub fn serialize(&self, output_stream: &mut Vec<u8>) {
-        let mut facility_name: Vec<u8> = self.facility_name.as_bytes().to_vec();
-        facility_name.push(0);
-        output_stream.append(&mut facility_name);
-        self.record.serialize(output_stream);
-    }
-    pub fn deserialize(input_stream: &[u8], pos: &mut usize) -> Self {
-        let facility_name = read_string(input_stream, pos);
-        let record: FacilityRecord = FacilityRecord::deserialize(input_stream, pos);
-        Self { facility_name: facility_name, record: record }
+
+// The Record struct is used to display the availaible slots in a human readable format for the client
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Record(pub [u8; 16]);
+
+impl fmt::Display for Record {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Time slots (8:00 AM - 4:00 PM):")?;
+        for (i, &slot) in self.0.iter().enumerate() {
+            let hour = 8 + i / 2;
+            let minute = if i % 2 == 0 { "00" } else { "30" };
+            let status = if slot == 0 {
+                "Available".to_string()
+            } else {
+                format!("Booked by {}", slot)
+            };
+            writeln!(f, "{:02}:{:<2} - {}", hour, minute, status)?;
+        }
+        Ok(())
     }
 }

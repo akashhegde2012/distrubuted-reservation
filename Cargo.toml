@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
+shell-words = "1.1.0"
 
 [[bin]]
 name = "server"
@@ -13,6 +14,15 @@ path = "src/server.rs"
 [[bin]]
 name = "client"
 path = "src/client.rs"
+
+
+[[bin]]
+name = "client2"
+path = "src/client1.rs"
+
+[[bin]]
+name = "server2"
+path = "src/server_at_least_once.rs"
 
 [[test]]
 name = "message_tests"
